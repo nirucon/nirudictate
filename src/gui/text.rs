@@ -79,14 +79,14 @@ impl Text {
 
     pub fn ascent(&mut self, face: Face, px: f32) -> f32 {
         let m = self.mult;
-        self.face(face).metrics(px * m).0
+        self.face(face).metrics(px * m).ascent
     }
 
     /// The line height for `px`.
     pub fn line_height(&mut self, face: Face, px: f32) -> f32 {
         let m = self.mult;
-        let (a, d, gap) = self.face(face).metrics(px * m);
-        (a - d + gap).max(px)
+        let v = self.face(face).metrics(px * m);
+        (v.ascent - v.descent + v.line_gap).max(px)
     }
 
     pub fn advance(&mut self, face: Face, c: char, px: f32) -> f32 {

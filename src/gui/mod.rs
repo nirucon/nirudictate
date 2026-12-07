@@ -36,6 +36,9 @@ pub trait App {
     fn frame(&mut self, cx: &mut Ctx);
     fn outside(&mut self, _event: Outside) {}
     fn exit(&mut self) {}
+    /// Draw over the frame (NIRUKIT's help overlay), in pixels, once per
+    /// tile after the UI.
+    fn paint_over(&mut self, _cv: &mut Canvas, _text: &mut text::Text, _size: (i32, i32)) {}
 }
 
 fn eventfd() -> Result<OwnedFd, String> {
@@ -133,7 +136,7 @@ impl Window {
             self.x.request_paste();
         }
         self.x.set_pointer(self.cx.cursor);
-        let _ = self.present();
+        let _ = self.present(app);
         if let (Some(d), Some(path)) = (&self.cx.debug, std::env::var_os("NIRUDICTATE_HITS")) {
             let mut out = String::new();
             for (label, r) in d {
@@ -162,7 +165,7 @@ impl Window {
 
     /// Draw the frame tile by tile and send it; the server has read every
     /// tile when this returns.
-    fn present(&mut self) -> x::Res<()> {
+    fn present(&mut self, app: &mut dyn App) -> x::Res<()> {
         let full = nirukit::canvas::Rect::new(0, 0, self.size.0 as i32, self.size.1 as i32);
         self.tiles.clear();
         nirukit::x::X::tiles(full, &mut self.tiles);
@@ -170,6 +173,11 @@ impl Window {
         for &t in &self.tiles {
             self.cv.set_tile(t);
             self.cx.render(&mut self.cv);
+            app.paint_over(
+                &mut self.cv,
+                &mut self.cx.text,
+                (self.size.0 as i32, self.size.1 as i32),
+            );
             self.x.present(&self.cv, 0)?;
             if shm {
                 // The next tile is drawn into the same memory.
@@ -356,6 +364,10 @@ impl Window {
                     },
                 );
                 dirty = false;
+            }
+            if std::mem::take(&mut self.cx.quit) {
+                app.exit();
+                return Ok(());
             }
             let timer_due = self.cx.repaint_at.is_some_and(|t| t <= Instant::now());
             if dirty || timer_due {

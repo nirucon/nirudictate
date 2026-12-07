@@ -49,7 +49,10 @@ impl X {
             let rm = resource_manager(&c, root);
             let a = c.intern_atom(false, b"_NIRUDICTATE_STATE")?;
             let b = c.intern_atom(false, b"text/plain;charset=utf-8")?;
-            let scale = scale_from(rm.and_then(|r| r.reply().ok()));
+            let scale = scale_from(rm.and_then(|r| r.reply().ok()), || {
+                nirukit::look::physical_dpi(&c, screen)
+            });
+            nirukit::look::set_scale(scale);
             (scale, a.reply()?.atom, b.reply()?.atom)
         };
         let px = |v: f32| (v * scale).round().clamp(1.0, 16000.0) as u16;
@@ -227,22 +230,29 @@ fn resource_manager(c: &RustConnection, root: Window) -> Option<Cookie<'_>> {
     .ok()
 }
 
-/// Xft.dpi / 96 from the resource database, like other toolkits.
-fn scale_from(r: Option<GetPropertyReply>) -> f32 {
+/// The HiDPI scale: `NIRUDICTATE_SCALE` (as before), else the suite's rule
+/// (`NIRU_UI_SCALE`, `ui_scale` in `~/.config/niruwm/appearance.toml`, else
+/// `Xft.dpi` / 96, else 1), as every NIRUKIT app finds it. From `Xft.dpi`
+/// the panel keeps its wider range (0.5 to 4) so no screen changes.
+fn scale_from(r: Option<GetPropertyReply>, physical: impl FnOnce() -> Option<f32>) -> f32 {
     if let Some(v) = std::env::var("NIRUDICTATE_SCALE")
         .ok()
         .and_then(|v| v.parse::<f32>().ok())
     {
         return v.clamp(0.5, 4.0);
     }
-    let Some(r) = r else { return 1.0 };
-    let text = String::from_utf8_lossy(&r.value);
-    for line in text.lines() {
-        if let Some(v) = line.strip_prefix("Xft.dpi:") {
-            if let Ok(dpi) = v.trim().parse::<f32>() {
-                return (dpi / 96.0).clamp(0.5, 4.0);
-            }
-        }
+    use nirukit::look;
+    let env = std::env::var("NIRU_UI_SCALE").ok();
+    let setting = if env.is_none() {
+        std::fs::read_to_string(nirukit::theme::config_home().join("niruwm/appearance.toml"))
+            .ok()
+            .and_then(|t| look::parse_setting(&t))
+    } else {
+        None
+    };
+    let xft = r.and_then(|r| look::parse_xft_dpi(&String::from_utf8_lossy(&r.value)));
+    if env.is_some() || setting.is_some() {
+        return look::scale_from(env.as_deref(), setting, xft, physical);
     }
-    1.0
+    xft.map_or(1.0, |dpi| (dpi / 96.0).clamp(0.5, 4.0))
 }

@@ -2,6 +2,7 @@
 //! output, vocabulary, history and advanced settings. It follows the NIRUX
 //! theme live, like NIRUAMP. Every change is saved at once and the running
 //! service reloads it.
+mod keymap;
 mod widgets;
 
 use crate::audio::{self, Capture};
@@ -14,6 +15,8 @@ use crate::ipc::{self, Request, Status};
 use crate::models::{self, Model, Progress};
 use crate::theme::{self, Preferences, ResolvedTheme, ThemeEvent, ThemeWatcher};
 use crate::{history, hotkey, measure, text};
+use keymap::K;
+use nirukit::keys::{Help, Keymap};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -92,6 +95,11 @@ struct App {
     scroll_drag: Option<(f32, f32)>,
     last_tab: Tab,
     font_path: Option<std::path::PathBuf>,
+    /// The keys, and the help overlay drawn from them.
+    keymap: Keymap<K>,
+    help: Help,
+    /// PgUp and PgDn pressed this frame (pages, up is negative).
+    page_keys: f32,
 }
 
 /// Asks the service for its status when told to (the service changed its
@@ -271,6 +279,9 @@ impl App {
             scroll_drag: None,
             last_tab: Tab::Overview,
             font_path,
+            keymap: keymap::table(),
+            help: Help::default(),
+            page_keys: 0.0,
         }
     }
 
@@ -377,7 +388,7 @@ impl App {
                 Err(e) if e == "cancelled" => {
                     self.toast("Download cancelled; it resumes where it stopped", false)
                 }
-                Err(e) => self.toast(e, true),
+                Err(e) => self.toast(nirukit::look::could_not("download the model", &e), true),
             }
         }
     }
@@ -534,14 +545,8 @@ impl App {
                 cx.input.wheel = 0.0;
             }
         }
-        if !cx.has_focus() {
-            if cx.take_key(0xff55) {
-                self.scroll -= central.h * 0.85;
-            }
-            if cx.take_key(0xff56) {
-                self.scroll += central.h * 0.85;
-            }
-        }
+        // PgUp and PgDn (from the key table, see `keys`).
+        self.scroll += std::mem::take(&mut self.page_keys) * central.h * 0.85;
         let content_w = (central.w - 2.0 * margin.0 - 10.0).min(760.0);
         let content_h = {
             cx.rect(central, 0.0, p.background);
@@ -656,7 +661,48 @@ fn draw_tooltip(cx: &mut Ctx, text: &str) {
 
 impl gui::App for App {
     fn frame(&mut self, cx: &mut Ctx) {
+        self.keys(cx);
         self.layout(cx);
+    }
+
+    fn paint_over(
+        &mut self,
+        cv: &mut gui::canvas::Canvas,
+        text: &mut gui::text::Text,
+        size: (i32, i32),
+    ) {
+        if !self.help.open {
+            return;
+        }
+        let p = self.p();
+        let (face, mult) = text.sans();
+        let theme = nirukit::theme::Theme {
+            name: String::new(),
+            palette: nirukit::theme::Palette {
+                background: p.background.rgb(),
+                surface: p.surface.rgb(),
+                panel: p.panel.rgb(),
+                foreground: p.foreground.rgb(),
+                muted: p.muted.rgb(),
+                border: p.border.rgb(),
+                accent: p.accent.rgb(),
+                success: p.success.rgb(),
+                warning: p.warning.rgb(),
+                error: p.error.rgb(),
+                disabled: p.disabled.rgb(),
+                light: p.light,
+            },
+            font_px: (self.theme.appearance.font_size.clamp(10.0, 32.0) * mult).round(),
+            font_path: None,
+        };
+        let mut f = nirukit::shell::Frame {
+            cv,
+            text: face,
+            theme: &theme,
+        };
+        let area = nirukit::canvas::Rect::new(0, 0, size.0, size.1);
+        self.help
+            .paint(&mut f, area, "NIRUDICTATE keys", &self.keymap);
     }
 
     fn outside(&mut self, event: Outside) {
@@ -676,6 +722,59 @@ impl gui::App for App {
 }
 
 impl App {
+    /// The panel's own keys, before the widgets see the rest: the help
+    /// overlay (it holds every key and click while open), quit, scrolling,
+    /// Esc for a question. A shortcut being recorded gets every key.
+    fn keys(&mut self, cx: &mut Ctx) {
+        if self.help.open {
+            let s = cx.scale;
+            if let (true, Some((x, y))) = (cx.input.pressed, cx.input.pos) {
+                self.help.mouse(nirukit::shell::Mouse::Press {
+                    x: (x * s) as i32,
+                    y: (y * s) as i32,
+                    button: 1,
+                });
+            }
+            if cx.input.wheel != 0.0 {
+                let button = if cx.input.wheel < 0.0 { 4 } else { 5 };
+                self.help
+                    .mouse(nirukit::shell::Mouse::Press { x: 0, y: 0, button });
+            }
+            cx.input.pressed = false;
+            cx.input.released = false;
+            cx.input.wheel = 0.0;
+        }
+        let capturing = self.capturing_shortcut || self.capturing_agent || self.capturing_command;
+        if capturing && !self.help.open {
+            return;
+        }
+        let keys = std::mem::take(&mut cx.input.keys);
+        let mut rest = Vec::with_capacity(keys.len());
+        for k in keys {
+            let e = keymap::ev(&k);
+            if self.help.key(&e) {
+                continue;
+            }
+            match self.keymap.lookup(&e) {
+                // F1 always; `?` where it does not type.
+                Some(K::Help) if e.sym == nirukit::keys::sym::F1 || !cx.has_focus() => {
+                    self.help.show();
+                }
+                Some(K::Quit) => cx.quit = true,
+                Some(K::PageUp) if !cx.has_focus() => self.page_keys -= 1.0,
+                Some(K::PageDown) if !cx.has_focus() => self.page_keys += 1.0,
+                Some(K::Close)
+                    if !cx.has_focus() && (self.confirm_delete.is_some() || self.confirm_clear) =>
+                {
+                    self.confirm_delete = None;
+                    self.confirm_clear = false;
+                }
+                _ => rest.push(k),
+            }
+        }
+        cx.input.keys = rest;
+    }
+
     fn nav(&mut self, ui: &mut Ui, height: f32) {
         let p = self.p();
         ui.horizontal(|ui| {
@@ -822,7 +921,7 @@ impl App {
         ui.label(Rt::new(subtitle).color(p.muted));
         ui.add_space(14.0);
         if let Some(e) = &self.save_error {
-            ui.label(Rt::new(format!("Not saved: {e}")).color(p.error));
+            ui.label(Rt::new(nirukit::look::could_not("save the settings", e)).color(p.error));
         }
     }
 
@@ -882,7 +981,9 @@ impl App {
                     if ui.primary_button("Start service").clicked {
                         match start_service() {
                             Ok(()) => self.toast("Starting the service…", false),
-                            Err(e) => self.toast(e, true),
+                            Err(e) => {
+                                self.toast(nirukit::look::could_not("start the service", &e), true)
+                            }
                         }
                     }
                 } else if status.as_ref().is_some_and(|s| s.state == "recording") {
@@ -1193,7 +1294,10 @@ impl App {
                                                 }
                                                 self.toast(format!("{} deleted", m.label), false);
                                             }
-                                            Err(e) => self.toast(e, true),
+                                            Err(e) => self.toast(
+                                                nirukit::look::could_not("delete the model", &e),
+                                                true,
+                                            ),
                                         }
                                         self.confirm_delete = None;
                                     }

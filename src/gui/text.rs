@@ -56,6 +56,12 @@ impl Text {
         })
     }
 
+    /// The sans face as a NIRUKIT text and the size multiplier that keeps
+    /// the panel's proportions (for NIRUKIT's help overlay).
+    pub fn sans(&mut self) -> (&mut Face1, f32) {
+        (&mut self.sans, self.mult)
+    }
+
     fn face(&mut self, face: Face) -> &mut Face1 {
         let slot = match face {
             Face::Sans => None,

@@ -190,6 +190,8 @@ pub struct Ctx {
     pub changed: bool,
     pub copy: Option<String>,
     pub want_paste: bool,
+    /// The app asked to close the window (Ctrl+Q, Ctrl+W).
+    pub quit: bool,
     pub cursor: Cursor,
     blocked: bool,
     started: Instant,
@@ -228,6 +230,7 @@ impl Ctx {
             changed: false,
             copy: None,
             want_paste: false,
+            quit: false,
             cursor: Cursor::Arrow,
             blocked: false,
             started: Instant::now(),

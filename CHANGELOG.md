@@ -1,3 +1,25 @@
+# Unreleased (p5-kit2): NIRUDICTATE 0.6.0
+
+The suite's key standard and look from NIRUKIT 0.6.0 (`nirukit::keys`,
+`nirukit::look`) in the control panel; needs NIRUKIT 0.6.0. The service,
+the overlay, the confirmation boxes and every shortcut (Ctrl+Alt+Space,
+Shift+Alt+Space, Super+Alt+Space) are unchanged.
+
+- The panel: `?` and `F1` open a help overlay with the panel's keys, drawn
+  from the same key table the keys are dispatched from, in the panel's
+  colours. In a text field `?` types and F1 shows the keys; while a
+  shortcut is being recorded every key goes to the recorder. `Esc`, `?`,
+  `F1` or a click outside closes the overlay.
+- `Ctrl+Q` and `Ctrl+W` close the panel (also from a text field, where
+  they did nothing). `Esc` also answers No to "delete this model?" and
+  "clear the history?". `PgUp` and `PgDn` scroll as before.
+- HiDPI: besides `NIRUDICTATE_SCALE` and `Xft.dpi`, the panel follows the
+  suite's scale setting (`NIRU_UI_SCALE`, `ui_scale` in
+  `~/.config/niruwm/appearance.toml`); without them nothing changes.
+- Errors read "Could not start the service: REASON" (also "download the
+  model", "delete the model"), and a failed save "Could not save the
+  settings: REASON" instead of "Not saved: REASON".
+
 # NIRUDICTATE 0.5.0
 
 Built on NIRUKIT, the shared toolkit of the NIRUX GUI apps: a fix there now

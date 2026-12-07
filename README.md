@@ -350,6 +350,16 @@ code; a file that does not match is deleted.
 `advanced`). Every
 change is saved at once.
 
+Keys in the panel (the suite's in-app keys; the dictation shortcuts above
+are the service's and work everywhere):
+
+| Key | What it does |
+|---|---|
+| `?`, `F1` | all keys (in a text field `?` types; F1 always shows them) |
+| `Esc` | close the top layer: a drop-down list, a text field, a question |
+| `Ctrl+Q`, `Ctrl+W` | close the panel |
+| `PgUp`, `PgDn` | scroll a page |
+
 - **Overview**: status, the language, the model, the shortcut; a microphone
   test that transcribes without inserting anything; the last dictation.
 - **Languages & Models**: install, use and delete models per language, with

@@ -1,4 +1,4 @@
-# Unreleased (p5-kit2): NIRUDICTATE 0.6.0
+# NIRUDICTATE 0.6.0
 
 The suite's key standard and look from NIRUKIT 0.6.0 (`nirukit::keys`,
 `nirukit::look`) in the control panel; needs NIRUKIT 0.6.0. The service,

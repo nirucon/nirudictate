@@ -16,7 +16,7 @@ x11rb = { version = "0.13", default-features = false, features = ["xtest", "xkb"
 whisper-rs = "0.16"
 ureq = "2.12"
 sha2 = "0.10"
-nirukit = { git = "https://github.com/nirucon/nirukit", tag = "v0.5.0" }
+nirukit = { git = "https://github.com/nirucon/nirukit", tag = "v0.6.0" }
 
 [profile.release]
 opt-level = 3

@@ -475,6 +475,104 @@ pub fn font(appearance_font: Option<&std::path::Path>) -> Option<FontArc> {
         .or_else(|| crate::fonts::load(crate::fonts::Face::Sans))
 }
 
+/// The overlay states `nirudictate --golden STATE` shows.
+pub const GOLDEN_STATES: &[&str] = &[
+    "recording",
+    "recording-hold",
+    "recording-agent",
+    "recording-command",
+    "transcribing",
+    "sending",
+    "confirm",
+    "confirm-warning",
+    "result",
+    "error",
+];
+
+/// A fixed view per golden state: a still level meter, a stopped clock.
+pub fn golden_view(state: &str) -> Option<View> {
+    let levels: Vec<f32> = (0..26)
+        .map(|i| ((i * 37 + 11) % 100) as f32 / 100.0)
+        .collect();
+    let rec = |holding, agent, fresh, command, language: &str| View::Recording {
+        seconds: 7.4,
+        levels: levels.clone(),
+        language: language.into(),
+        holding,
+        agent,
+        fresh,
+        command,
+    };
+    Some(match state {
+        "recording" => rec(false, false, false, false, "sv"),
+        "recording-hold" => rec(true, false, false, false, "sv"),
+        "recording-agent" => rec(false, true, true, false, "sv"),
+        "recording-command" => rec(false, false, false, true, "sv/en"),
+        "transcribing" => View::Transcribing { phase: 0.3 },
+        "sending" => View::Sending { phase: 0.6 },
+        "confirm" => View::Confirm {
+            title: "To opencode · new conversation".into(),
+            text: "Kan du titta på varför bygget misslyckas i nirubar och föreslå en ändring som gör testerna gröna igen utan att ändra beteendet för användaren, och sedan skriva en kort sammanfattning av vad du gjorde.".into(),
+            hint: "Enter sends now · Esc cancels".into(),
+            left: Some(0.6),
+            warning: false,
+        },
+        "confirm-warning" => View::Confirm {
+            title: "Röstkommando".into(),
+            text: "Stänga av datorn?".into(),
+            hint: "Enter kör · Esc avbryter".into(),
+            left: None,
+            warning: true,
+        },
+        "result" => View::Message {
+            text: "Anteckning sparad: köp mjölk".into(),
+            error: false,
+        },
+        "error" => View::Message {
+            text: "No Swedish model yet — opening settings".into(),
+            error: true,
+        },
+        _ => return None,
+    })
+}
+
+/// `nirudictate --golden STATE`: show the overlay in one fixed state until
+/// the process is killed. A test hook for golden images and first-frame
+/// measurements: no service, no microphone, no model. The colours, the font
+/// and the window are the service's. With `NIRUDICTATE_TIMING` set it prints
+/// how long the first frame took from the start of the process.
+pub fn golden(state: &str) -> Result<(), String> {
+    let view = golden_view(state).ok_or_else(|| {
+        format!(
+            "unknown overlay state {state:?}; one of {}",
+            GOLDEN_STATES.join(", ")
+        )
+    })?;
+    let (conn, screen) =
+        x11rb::connect(None).map_err(|e| format!("cannot open the X display: {e}"))?;
+    let root = conn.setup().roots[screen].root;
+    let scale = crate::daemon::dpi_scale(&conn, root);
+    let cfg = crate::config::Config::load_or_default();
+    let palette = crate::daemon::overlay_palette(&cfg.general.theme);
+    let mut ov = Overlay::new(&conn, screen)?;
+    let font = font(None).ok_or("no usable font")?;
+    let canvas = render(&view, &palette, &font, scale, ov.translucent());
+    ov.show(&conn, screen, &canvas);
+    // A round trip: the server has the picture.
+    let _ = conn.get_input_focus().map(|c| c.reply());
+    if std::env::var_os("NIRUDICTATE_TIMING").is_some() {
+        if let Some(start) = crate::gui::START.get() {
+            eprintln!(
+                "nirudictate: overlay first frame after {:.2} ms",
+                start.elapsed().as_secs_f64() * 1000.0
+            );
+        }
+    }
+    loop {
+        std::thread::park();
+    }
+}
+
 /// The X11 window that shows the canvas.
 pub struct Overlay {
     win: Window,
@@ -845,6 +943,18 @@ mod tests {
         let one = wrap(&font, 15.0, &"x".repeat(400), 100.0, 4);
         assert_eq!(one.len(), 1);
         assert!(one[0].ends_with('…'));
+    }
+
+    #[test]
+    fn every_golden_state_renders() {
+        let font = font(None).expect("a system font");
+        let p = palette();
+        for s in GOLDEN_STATES {
+            let v = golden_view(s).expect("a golden state");
+            let c = render(&v, &p, &font, 1.0, false);
+            assert!(c.w > 0 && c.h > 0, "{s}");
+        }
+        assert!(golden_view("nonsense").is_none());
     }
 
     #[test]

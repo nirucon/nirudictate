@@ -147,3 +147,20 @@ nirudictate bench file.wav sv-base sv-small
 - Every tab was compared side by side with 0.3 in the same Xvfb, also in a
   narrow window, with an open drop-down list and a tooltip.
 
+
+## Golden images (NIRUKIT)
+
+`nirudictate --golden STATE` is a test hook: it shows the overlay in one
+fixed state (`recording`, `recording-hold`, `recording-agent`,
+`recording-command`, `transcribing`, `sending`, `confirm`,
+`confirm-warning`, `result`, `error`) with a still level meter and a stopped
+clock, with the service's colours, font and window, until it is killed. No
+service, microphone or model is involved. With `NIRUDICTATE_TIMING=1` it
+prints how long the first frame took from the start of the process.
+
+NIRUKIT's `golden/nirudictate.sh CHECKOUT BINARY OUT_DIR [DISPLAY]` takes
+every overlay state (shaped without a compositor, and translucent over
+picom) and every tab of the panel (also the service running and idle, an
+open drop-down list and the narrow layout) in three themes in a private
+Xvfb with a fake home, for comparing two builds with
+`tools/golden-compare.py`.

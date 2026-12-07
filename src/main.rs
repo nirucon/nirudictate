@@ -134,6 +134,8 @@ fn main() -> ExitCode {
         }
         "settings" | "panel" => panel::run(rest.first().map(String::as_str)),
         "daemon" | "service" => daemon::run(true),
+        // Test hook: one overlay state, for golden images (docs/TESTING.md).
+        "--golden" => overlay::golden(rest.first().map(String::as_str).unwrap_or("")),
         "autostart" => autostart(),
         "start" => control(Request::Start),
         "stop" => control(Request::Stop),

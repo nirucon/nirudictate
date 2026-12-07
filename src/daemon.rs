@@ -251,7 +251,7 @@ fn intern(conn: &RustConnection, name: &str) -> u32 {
         .unwrap_or(0)
 }
 
-fn dpi_scale(conn: &RustConnection, root: u32) -> f32 {
+pub(crate) fn dpi_scale(conn: &RustConnection, root: u32) -> f32 {
     // Xft.dpi from the resource database, like GTK and Qt.
     let dpi = conn
         .get_property(
@@ -275,6 +275,26 @@ fn dpi_scale(conn: &RustConnection, root: u32) -> f32 {
         })
         .unwrap_or(96.0);
     (dpi / 96.0).clamp(1.0, 3.0)
+}
+
+/// The overlay's colours for the `theme` setting (falling back to `auto`,
+/// then Classic).
+pub(crate) fn overlay_palette(theme: &str) -> theme::Palette {
+    let prefs = theme::Preferences {
+        theme: theme.to_string(),
+        ..Default::default()
+    };
+    theme::resolve(&prefs)
+        .or_else(|_| theme::resolve(&theme::Preferences::default()))
+        .map(|t| t.palette)
+        .unwrap_or_else(|_| {
+            theme::resolve(&theme::Preferences {
+                theme: "classic".into(),
+                ..Default::default()
+            })
+            .expect("classic theme")
+            .palette
+        })
 }
 
 pub fn run(foreground_message: bool) -> Result<(), String> {
@@ -1570,21 +1590,7 @@ impl Daemon {
     // ── overlay ───────────────────────────────────────────────────────────
 
     fn resolve_palette(&self) -> theme::Palette {
-        let prefs = theme::Preferences {
-            theme: self.cfg.general.theme.clone(),
-            ..Default::default()
-        };
-        theme::resolve(&prefs)
-            .or_else(|_| theme::resolve(&theme::Preferences::default()))
-            .map(|t| t.palette)
-            .unwrap_or_else(|_| {
-                theme::resolve(&theme::Preferences {
-                    theme: "classic".into(),
-                    ..Default::default()
-                })
-                .expect("classic theme")
-                .palette
-            })
+        overlay_palette(&self.cfg.general.theme)
     }
 
     fn view(&self) -> Option<View> {

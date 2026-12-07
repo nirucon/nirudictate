@@ -15,7 +15,10 @@ Shift+Alt+Space, Super+Alt+Space) are unchanged.
   "clear the history?". `PgUp` and `PgDn` scroll as before (also with Shift).
 - HiDPI: besides `NIRUDICTATE_SCALE` and `Xft.dpi`, the panel follows the
   suite's scale setting (`NIRU_UI_SCALE`, `ui_scale` in
-  `~/.config/niruwm/appearance.toml`); without them nothing changes.
+  `~/.config/niruwm/appearance.toml`); without them nothing changes (checked:
+  the panel is the same size as in 0.5.0 at Xft.dpi 96 and 120). A
+  `NIRU_UI_SCALE` that is not a number is ignored. `NIRUDICTATE_SCALE`
+  still wins over everything.
 - Errors read "Could not start the service: REASON" (also "download the
   model", "delete the model"), and a failed save "Could not save the
   settings: REASON" instead of "Not saved: REASON".

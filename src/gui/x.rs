@@ -242,7 +242,10 @@ fn scale_from(r: Option<GetPropertyReply>, physical: impl FnOnce() -> Option<f32
         return v.clamp(0.5, 4.0);
     }
     use nirukit::look;
-    let env = std::env::var("NIRU_UI_SCALE").ok();
+    // Only a value that reads as a number counts as set.
+    let env = std::env::var("NIRU_UI_SCALE")
+        .ok()
+        .filter(|v| v.trim().parse::<f32>().is_ok());
     let setting = if env.is_none() {
         std::fs::read_to_string(nirukit::theme::config_home().join("niruwm/appearance.toml"))
             .ok()

@@ -1,3 +1,32 @@
+# NIRUDICTATE 0.5.0
+
+Built on NIRUKIT, the shared toolkit of the NIRUX GUI apps: a fix there now
+reaches the panel and the overlay too. Same look, same keys, same
+behaviour; the recognition pipeline, the microphone, text insertion and
+the shortcuts are untouched.
+
+- **The panel** uses NIRUKIT's X11 window (MIT-SHM, the keyboard map,
+  cursors, the clipboard) and draws each frame tile by tile into a 1 MiB
+  shared segment with NIRUKIT's canvas and text (mapped font files instead
+  of read ones, cached glyphs). Its own immediate-mode UI and event loop
+  stay.
+- **The overlay** is NIRUKIT's overlay window and picture: the same pill,
+  shaped without a compositor and translucent with one, with its atoms,
+  the pointer and the monitors asked for in fewer round trips.
+- The built-in theme colours come from NIRUKIT (the same table as NIRUWM).
+- `nirudictate --golden STATE`: a test hook that shows one overlay state
+  (a still level meter, a stopped clock) for golden images; no service,
+  microphone or model.
+- Measured on othala in a private Xvfb, release builds, medians of 20
+  interleaved starts against 0.4.0: panel first frame 7.1 to 4.8 ms, panel
+  memory 13.6 to 9.0 MB (9.3 MB after every tab), overlay first frame from
+  the start of the process 1.5 to 1.1 ms (shaped) and 1.2 to 0.9 ms (with
+  picom), the idle service about 6.4 to 6.6 MB (the same 460 kB of its own
+  memory; the rest is the binary's pages), binary 5.69 to 5.74 MB (+1 %).
+- 96 golden images (every overlay state shaped and composited, every
+  panel tab, the service idle, an open drop-down list, the narrow layout,
+  in three themes) are pixel for pixel the same as 0.4.0.
+
 # NIRUDICTATE 0.4.0
 
 The control panel without a GUI framework: fast and light like NIRUFM and

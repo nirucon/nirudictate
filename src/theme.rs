@@ -40,108 +40,20 @@ impl Default for Preferences {
     }
 }
 
-const BUILTINS: &[BuiltinTheme] = &[
-    BuiltinTheme {
-        name: "niru-noir",
-        label: "Niru Noir",
-        background: "0f0f10",
-        foreground: "e5e5e5",
-        muted: "a8a8a8",
-        border: "2a2a2d",
-        focus: "5a5a60",
-    },
-    BuiltinTheme {
-        name: "niru-nord",
-        label: "Niru Nord",
-        background: "2e3440",
-        foreground: "eceff4",
-        muted: "9aa5b1",
-        border: "3b4252",
-        focus: "88c0d0",
-    },
-    BuiltinTheme {
-        name: "niru-satie",
-        label: "Niru Satie",
-        background: "141414",
-        foreground: "dedad4",
-        muted: "8f8b86",
-        border: "2a2724",
-        focus: "b08d7d",
-    },
-    BuiltinTheme {
-        name: "niru-carl-larsson",
-        label: "Niru Carl Larsson",
-        background: "f3ece0",
-        foreground: "3b3228",
-        muted: "7d6f5f",
-        border: "d8cdbb",
-        focus: "a63d2f",
-    },
-    BuiltinTheme {
-        name: "niru-forest-vigil",
-        label: "Niru Forest Vigil",
-        background: "0b100c",
-        foreground: "d8ded2",
-        muted: "96a292",
-        border: "2b362c",
-        focus: "8aa87e",
-    },
-    BuiltinTheme {
-        name: "niru-blood-of-urdr",
-        label: "Niru Blood of Urdr",
-        background: "120808",
-        foreground: "e8d6cf",
-        muted: "b09a92",
-        border: "3a1d1b",
-        focus: "c96050",
-    },
-    BuiltinTheme {
-        name: "niru-root-and-stone",
-        label: "Niru Root and Stone",
-        background: "17100b",
-        foreground: "eadfd2",
-        muted: "b5a08c",
-        border: "3a2a1e",
-        focus: "c19768",
-    },
-    BuiltinTheme {
-        name: "niru-blue-horizon",
-        label: "Niru Blue Horizon",
-        background: "0b1821",
-        foreground: "dce6eb",
-        muted: "93a6b2",
-        border: "243846",
-        focus: "86aec8",
-    },
-    BuiltinTheme {
-        name: "niru-the-norns",
-        label: "Niru The Norns",
-        background: "111110",
-        foreground: "ece9e4",
-        muted: "a6a19b",
-        border: "3b3936",
-        focus: "c9c2b9",
-    },
-    BuiltinTheme {
-        name: "niru-winter-nights",
-        label: "Niru Winter Nights",
-        background: "1f232b",
-        foreground: "ead9c3",
-        muted: "b9aa9a",
-        border: "4e5157",
-        focus: "d8c4aa",
-    },
+/// The NIRUX built-in themes and their names; the colours come from NIRUKIT
+/// (`nirukit::theme::builtin_colors`), the same table NIRUWM's themes have.
+const BUILTINS: &[(&str, &str)] = &[
+    ("niru-noir", "Niru Noir"),
+    ("niru-nord", "Niru Nord"),
+    ("niru-satie", "Niru Satie"),
+    ("niru-carl-larsson", "Niru Carl Larsson"),
+    ("niru-forest-vigil", "Niru Forest Vigil"),
+    ("niru-blood-of-urdr", "Niru Blood of Urdr"),
+    ("niru-root-and-stone", "Niru Root and Stone"),
+    ("niru-blue-horizon", "Niru Blue Horizon"),
+    ("niru-the-norns", "Niru The Norns"),
+    ("niru-winter-nights", "Niru Winter Nights"),
 ];
-
-struct BuiltinTheme {
-    name: &'static str,
-    label: &'static str,
-    background: &'static str,
-    foreground: &'static str,
-    muted: &'static str,
-    border: &'static str,
-    focus: &'static str,
-}
 
 #[derive(Clone, Copy, Debug)]
 #[allow(dead_code)] // shared with NIRUAMP; not every role is drawn here
@@ -222,21 +134,14 @@ fn niruwm_dir() -> PathBuf {
     config_home().join("niruwm")
 }
 
-fn builtin(name: &str) -> Option<&'static BuiltinTheme> {
-    BUILTINS.iter().find(|t| t.name == name)
+/// A built-in theme: its label and its five base colours.
+fn builtin(name: &str) -> Option<(&'static str, [u32; 5])> {
+    let (_, label) = BUILTINS.iter().find(|(n, _)| *n == name)?;
+    Some((label, nirukit::theme::builtin_colors(name)?))
 }
 
 fn parse_hex(value: &str) -> Option<Color32> {
-    let s = value.trim().trim_start_matches('#');
-    if s.len() != 6 || !s.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return None;
-    }
-    let n = u32::from_str_radix(s, 16).ok()?;
-    Some(Color32::from_rgb(
-        ((n >> 16) & 0xff) as u8,
-        ((n >> 8) & 0xff) as u8,
-        (n & 0xff) as u8,
-    ))
+    nirukit::theme::parse_hex(value).map(Color32::from_u32)
 }
 
 fn blend(a: Color32, b: Color32, t: f32) -> Color32 {
@@ -487,15 +392,16 @@ fn read_theme(name: &str) -> Result<(Palette, String, String, bool), String> {
         let label = file.name.unwrap_or_else(|| name.to_string());
         return Ok((palette, name.to_string(), label, true));
     }
-    let b = builtin(name).ok_or_else(|| format!("theme {name} is not installed"))?;
+    let (label, [bg, fg, muted, border, focus]) =
+        builtin(name).ok_or_else(|| format!("theme {name} is not installed"))?;
     let palette = build_palette(
-        parse_hex(b.background).expect("builtin background"),
-        parse_hex(b.foreground).expect("builtin foreground"),
-        parse_hex(b.muted).expect("builtin muted"),
-        parse_hex(b.border).expect("builtin border"),
-        parse_hex(b.focus).expect("builtin focus"),
+        Color32::from_u32(bg),
+        Color32::from_u32(fg),
+        Color32::from_u32(muted),
+        Color32::from_u32(border),
+        Color32::from_u32(focus),
     );
-    Ok((palette, name.to_string(), b.label.to_string(), false))
+    Ok((palette, name.to_string(), label.to_string(), false))
 }
 
 /// Where `auto` takes its colours from.
@@ -648,7 +554,7 @@ pub fn resolve(prefs: &Preferences) -> Result<ResolvedTheme, String> {
 pub fn available_themes() -> Vec<(String, String)> {
     let mut out: Vec<(String, String)> = BUILTINS
         .iter()
-        .map(|b| (b.name.to_string(), b.label.to_string()))
+        .map(|(name, label)| (name.to_string(), label.to_string()))
         .collect();
     if let Ok(entries) = fs::read_dir(niruwm_dir().join("themes")) {
         for entry in entries.flatten() {

@@ -370,8 +370,9 @@ change is saved at once.
 - **Advanced**: microphone, threads, priority, keeping the model loaded,
   theme, autostart, and the service.
 
-The panel is drawn in software on X11 (x11rb, its own small UI, MIT-SHM),
-like NIRUFM and NIRUTERM: no GPU context and no GUI framework. It sleeps
+The panel is drawn in software on X11 (its own small UI on NIRUKIT, the
+shared toolkit of the NIRUX apps, MIT-SHM), like NIRUFM and NIRUTERM: no
+GPU context and no GUI framework. It sleeps
 until something happens: a key, the mouse, the service changing state (the
 `_NIRUDICTATE_STATE` root property), a download or the microphone test.
 Measured on othala in the same private Xvfb, release builds:

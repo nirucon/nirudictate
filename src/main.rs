@@ -119,6 +119,7 @@ terminalen\", \"go to workspace 3\", \"lås skärmen\" (see command list).";
 
 fn main() -> ExitCode {
     let _ = gui::START.set(std::time::Instant::now());
+    nirukit::app::init("nirudictate");
     use_baseline_engine_if_needed();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let cmd = args.first().map(String::as_str).unwrap_or("settings");

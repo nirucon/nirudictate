@@ -192,9 +192,13 @@ in `~/.local/lib/nirudictate/`).
 ## Panel
 
 Since 0.4 the panel uses no GUI framework (0.3 used eframe/egui with
-OpenGL): `src/gui/` is an X11 window (x11rb), a software canvas presented
-with MIT-SHM (`PutImage` without it), text with ab_glyph and a glyph cache,
-and a small immediate-mode UI (`gui/ui.rs`: labels, buttons, check boxes,
+OpenGL). Since 0.5 the window, the canvas and the text come from NIRUKIT,
+the shared toolkit of the NIRUX GUI apps: `src/gui/` uses NIRUKIT's X11
+window (MIT-SHM, `PutImage` without it; the keyboard map, cursors and the
+CLIPBOARD), draws each frame tile by tile into the shared-memory segment
+with NIRUKIT's canvas (anti-aliased rounded rectangles and lines at
+fractional coordinates), sets text with NIRUKIT's text (mapped font files,
+cached glyph masks), and keeps a small immediate-mode UI of its own (`gui/ui.rs`: labels, buttons, check boxes,
 radio buttons, sliders, numbers you drag or type, drop-down lists, text
 fields with selection and the clipboard, progress bars, cards, a scroll
 area, tooltips, toasts). Each frame the panel describes itself from its
@@ -214,7 +218,10 @@ The theme module is NIRUAMP's: NIRUX theme files and `appearance.toml`,
 Omarchy's `colors.toml` outside the NIRU session, watched with inotify for
 live switching (palette, font and font size). Text is sized so the panel
 keeps the proportions it had with egui's font, whatever system font is used
-(`fonts.rs` tries known paths first, then `fc-match`). Every change is saved
+(`fonts.rs` tries known paths first, then `fc-match` through NIRUKIT,
+which keeps the answer between starts). The recording overlay is NIRUKIT's
+overlay window and premultiplied ARGB picture (`nirukit::overlay`); what
+it shows is drawn in `overlay.rs`. Every change is saved
 immediately (`config.toml`, atomic) and the service reloads it.
 
 `tests/xvfb.sh` runs the panel in a private Xvfb: first frame, memory, idle

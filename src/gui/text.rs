@@ -1,10 +1,9 @@
-//! Text: a sans-serif face (with a bold variant) and a monospace face, a
-//! glyph coverage cache per (face, character, size), measuring, word wrap and
-//! ellipsis. Sizes are in pixels.
+//! Text: a sans-serif face (with a bold variant) and a monospace face,
+//! measuring, word wrap and ellipsis. Sizes are in pixels. Each face is a
+//! NIRUKIT text (a mapped font file, cached glyph masks and advances).
 use super::canvas::Canvas;
 use crate::fonts::{self, Face};
-use ab_glyph::{point, Font, FontArc, PxScale, ScaleFont};
-use std::collections::HashMap;
+use nirukit::text::{Size, Text as Face1};
 
 /// Text set at size 15 in the 0.3 panel (egui and its Ubuntu font) was this
 /// wide; every font is scaled so the panel keeps its proportions.
@@ -12,114 +11,87 @@ const REFERENCE: &str = "Speak, and the text appears where you type. Nothing lea
 const REFERENCE_WIDTH_PER_PX: f32 = 504.0 / 15.0;
 
 /// The size multiplier that makes `f` as wide as the reference.
-fn calibrate(f: &FontArc) -> f32 {
-    let s = f.as_scaled(PxScale::from(100.0));
-    let w: f32 = REFERENCE.chars().map(|c| s.h_advance(f.glyph_id(c))).sum();
+fn calibrate(f: &mut Face1) -> f32 {
+    let size = at(100.0);
+    let w: f32 = REFERENCE.chars().map(|c| f.advance(c, size)).sum();
     if w <= 0.0 {
         return 1.0;
     }
     (REFERENCE_WIDTH_PER_PX * 100.0 / w).clamp(0.6, 2.0)
 }
 
-struct Mask {
-    w: i32,
-    h: i32,
-    x: i32,
-    y: i32,
-    coverage: Vec<u8>,
+/// A size for advances and drawing (the whole-pixel metrics are not used).
+fn at(px: f32) -> Size {
+    Size {
+        px,
+        ascent: 0,
+        height: 0,
+    }
 }
 
 pub struct Text {
-    sans: FontArc,
+    sans: Face1,
     mult: f32,
-    bold: Option<Option<FontArc>>,
-    mono: Option<Option<FontArc>>,
-    fallback: Option<Option<FontArc>>,
-    masks: HashMap<(Face, char, u32), Option<Mask>>,
-    advances: HashMap<(Face, char, u32), f32>,
+    /// A custom NIRUX font is used for every face.
+    custom: bool,
+    bold: Option<Option<Face1>>,
+    mono: Option<Option<Face1>>,
 }
 
 impl Text {
     /// `font_path`: the NIRUX appearance font, used for every face.
     pub fn new(font_path: Option<&std::path::Path>) -> Result<Self, String> {
         let custom = font_path.and_then(fonts::read);
-        let sans = match custom.clone() {
+        let is_custom = custom.is_some();
+        let mut sans = match custom {
             Some(f) => f,
             None => fonts::load(Face::Sans).ok_or("no usable font found (install fonts-dejavu)")?,
         };
         Ok(Self {
-            mult: calibrate(&sans),
-            // A custom NIRUX font is used for every face, like before.
-            bold: custom.clone().map(Some),
-            mono: custom.clone().map(Some),
+            mult: calibrate(&mut sans),
+            custom: is_custom,
             sans,
-            fallback: None,
-            masks: HashMap::new(),
-            advances: HashMap::new(),
+            bold: None,
+            mono: None,
         })
     }
 
-    fn face(&mut self, face: Face) -> FontArc {
-        match face {
-            Face::Sans => self.sans.clone(),
-            Face::Bold => self
-                .bold
-                .get_or_insert_with(|| fonts::load(Face::Bold))
-                .clone()
-                .unwrap_or_else(|| self.sans.clone()),
-            Face::Mono => self
-                .mono
-                .get_or_insert_with(|| fonts::load(Face::Mono))
-                .clone()
-                .unwrap_or_else(|| self.sans.clone()),
-        }
-    }
-
-    fn font_for(&mut self, face: Face, c: char) -> FontArc {
-        let f = self.face(face);
-        if f.glyph_id(c).0 != 0 || c.is_ascii() {
-            return f;
-        }
-        let fb = self
-            .fallback
-            .get_or_insert_with(|| {
-                fonts::read(std::path::Path::new(
-                    "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-                ))
-                .or_else(|| {
-                    fonts::read(std::path::Path::new("/usr/share/fonts/TTF/DejaVuSans.ttf"))
-                })
-            })
-            .clone();
-        match fb {
-            Some(fb) if fb.glyph_id(c).0 != 0 => fb,
-            _ => f,
+    fn face(&mut self, face: Face) -> &mut Face1 {
+        let slot = match face {
+            Face::Sans => None,
+            _ if self.custom => None,
+            Face::Bold => Some(&mut self.bold),
+            Face::Mono => Some(&mut self.mono),
+        };
+        match slot {
+            Some(slot) => {
+                if slot.is_none() {
+                    *slot = Some(fonts::load(face));
+                }
+                match slot {
+                    Some(Some(f)) => f,
+                    _ => &mut self.sans,
+                }
+            }
+            None => &mut self.sans,
         }
     }
 
     pub fn ascent(&mut self, face: Face, px: f32) -> f32 {
         let m = self.mult;
-        self.face(face).as_scaled(PxScale::from(px * m)).ascent()
+        self.face(face).metrics(px * m).0
     }
 
     /// The line height for `px`.
     pub fn line_height(&mut self, face: Face, px: f32) -> f32 {
-        let f = self.face(face);
-        let s = f.as_scaled(PxScale::from(px * self.mult));
-        (s.ascent() - s.descent() + s.line_gap()).max(px)
+        let m = self.mult;
+        let (a, d, gap) = self.face(face).metrics(px * m);
+        (a - d + gap).max(px)
     }
 
     pub fn advance(&mut self, face: Face, c: char, px: f32) -> f32 {
-        let key = (face, c, px.to_bits());
-        if let Some(a) = self.advances.get(&key) {
-            return *a;
-        }
-        let f = self.font_for(face, c);
-        let a = f
-            .as_scaled(PxScale::from(px * self.mult))
-            .h_advance(f.glyph_id(c));
-        self.advances.insert(key, a);
-        a
+        let size = at(px * self.mult);
+        self.face(face).advance(c, size)
     }
 
     pub fn width(&mut self, face: Face, px: f32, s: &str) -> f32 {
@@ -210,56 +182,8 @@ impl Text {
         color: u32,
     ) -> f32 {
         let base = (y + self.ascent(face, px)).round() as i32;
-        let mut pen = x;
-        for c in s.chars() {
-            let key = (face, c, px.to_bits());
-            if !self.masks.contains_key(&key) {
-                let m = self.rasterise(face, c, px);
-                self.masks.insert(key, m);
-            }
-            if let Some(Some(m)) = self.masks.get(&key) {
-                cv.mask(
-                    pen.round() as i32 + m.x,
-                    base + m.y,
-                    m.w,
-                    m.h,
-                    &m.coverage,
-                    color,
-                );
-            }
-            pen += self.advance(face, c, px);
-        }
-        pen - x
-    }
-
-    fn rasterise(&mut self, face: Face, c: char, px: f32) -> Option<Mask> {
-        if c == ' ' {
-            return None;
-        }
-        let f = self.font_for(face, c);
-        let glyph = f
-            .glyph_id(c)
-            .with_scale_and_position(PxScale::from(px * self.mult), point(0.0, 0.0));
-        let outline = f.outline_glyph(glyph)?;
-        let b = outline.px_bounds();
-        let (w, h) = (b.width().ceil() as i32, b.height().ceil() as i32);
-        if w <= 0 || h <= 0 {
-            return None;
-        }
-        let mut coverage = vec![0u8; (w * h) as usize];
-        outline.draw(|gx, gy, v| {
-            let i = (gy as i32 * w + gx as i32) as usize;
-            if i < coverage.len() {
-                coverage[i] = (v * 255.0).round().clamp(0.0, 255.0) as u8;
-            }
-        });
-        Some(Mask {
-            w,
-            h,
-            x: b.min.x.floor() as i32,
-            y: b.min.y.floor() as i32,
-            coverage,
-        })
+        let size = at(px * self.mult);
+        self.face(face).draw_at(cv, x, base, s, size, color)
     }
 }
 
@@ -278,5 +202,15 @@ mod tests {
         assert_eq!(t.wrap(Face::Sans, 15.0, "a\nb", 500.0), ["a", "b"]);
         let e = t.ellipsize(Face::Sans, 15.0, &"x".repeat(100), 60.0);
         assert!(e.ends_with('…') && t.width(Face::Sans, 15.0, &e) <= 60.0);
+    }
+
+    #[test]
+    fn faces_draw_and_measure() {
+        let mut t = Text::new(None).expect("a system font");
+        let mut c = Canvas::new(200, 40);
+        let w = t.draw(&mut c, Face::Bold, 15.0, 2.5, 4.0, "Hello å", 0xffffff);
+        assert!((w - t.width(Face::Bold, 15.0, "Hello å")).abs() < 1e-3);
+        assert!(c.pixels().iter().any(|&p| p != 0));
+        assert!(t.line_height(Face::Mono, 15.0) >= 15.0);
     }
 }

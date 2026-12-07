@@ -11,6 +11,10 @@ impl Color32 {
     pub const fn from_rgb(r: u8, g: u8, b: u8) -> Self {
         Self([r, g, b])
     }
+    /// From 0x00RRGGBB (NIRUKIT's colours).
+    pub const fn from_u32(c: u32) -> Self {
+        Self([(c >> 16) as u8, (c >> 8) as u8, c as u8])
+    }
     pub const fn r(self) -> u8 {
         self.0[0]
     }
@@ -35,5 +39,6 @@ mod tests {
         let c = Color32::from_rgb(0x12, 0x34, 0x56);
         assert_eq!((c.r(), c.g(), c.b()), (0x12, 0x34, 0x56));
         assert_eq!(c.rgb(), 0x123456);
+        assert_eq!(Color32::from_u32(0x123456), c);
     }
 }

@@ -200,7 +200,7 @@ struct Daemon {
     loaded: Arc<Mutex<Loaded>>,
     inserter: Option<Inserter>,
     overlay: Option<Overlay>,
-    font: Option<ab_glyph::FontArc>,
+    font: Option<nirukit::text::Text>,
     palette: Option<theme::Palette>,
     scale: f32,
     controller: Controller,

@@ -5,7 +5,7 @@
 //!
 //! Frames run only for an event (input, a wake-up from a worker thread, or a
 //! one-shot timer an animation asked for), so an idle panel uses no CPU.
-use super::canvas::{Canvas, Rect};
+use super::canvas::{self, Canvas, Rect};
 use super::text::Text;
 use super::x::Cursor;
 use crate::color::Color32;
@@ -434,10 +434,11 @@ impl Ctx {
         });
     }
 
-    /// Draw the frame's commands into `cv` (pixels = logical × scale).
+    /// Draw the frame's commands into the tile `cv` (pixels = logical ×
+    /// scale); called once per tile of a frame.
     pub fn render(&mut self, cv: &mut Canvas) {
-        cv.reset_clip();
-        cv.clear(self.p.background.rgb());
+        cv.unclip();
+        cv.fill(cv.tile, self.p.background.rgb());
         let s = self.scale;
         let cmds = std::mem::take(&mut self.cmds);
         let over = std::mem::take(&mut self.over);
@@ -448,7 +449,10 @@ impl Ctx {
                     radius,
                     color,
                     alpha,
-                } => cv.round_rect(r.scale(s), radius * s, *color, *alpha),
+                } => {
+                    let r = r.scale(s);
+                    cv.round_rect_aa(r.x, r.y, r.w, r.h, radius * s, *color, *alpha)
+                }
                 Cmd::Text {
                     x,
                     y,
@@ -461,10 +465,10 @@ impl Ctx {
                         .draw(cv, *face, size * s, x * s, y * s, text, *color);
                 }
                 Cmd::Line { a, b, width, color } => {
-                    cv.line((a.0 * s, a.1 * s), (b.0 * s, b.1 * s), width * s, *color)
+                    cv.line_aa((a.0 * s, a.1 * s), (b.0 * s, b.1 * s), width * s, *color)
                 }
-                Cmd::Clip(Some(r)) => cv.set_clip(r.scale(s)),
-                Cmd::Clip(None) => cv.reset_clip(),
+                Cmd::Clip(Some(r)) => cv.set_clip(canvas::pixels(r.scale(s))),
+                Cmd::Clip(None) => cv.unclip(),
             }
         }
         self.cmds = cmds;

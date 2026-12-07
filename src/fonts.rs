@@ -1,6 +1,9 @@
 //! System fonts for the overlay and the control panel. Known paths are tried
-//! first (no subprocess on the fast path), then fontconfig's `fc-match`.
-use ab_glyph::FontArc;
+//! first (no subprocess on the fast path), then fontconfig's `fc-match`
+//! through NIRUKIT, which keeps its answer between starts. NIRUKIT's text
+//! maps the file instead of reading it, so only the glyphs in use become
+//! resident.
+use nirukit::text::Text;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Face {
@@ -53,27 +56,19 @@ fn pattern(face: Face) -> &'static str {
     }
 }
 
-pub fn read(path: &std::path::Path) -> Option<FontArc> {
-    let bytes = std::fs::read(path).ok()?;
-    FontArc::try_from_vec(bytes).ok()
+/// The font file at `path`.
+pub fn read(path: &std::path::Path) -> Option<Text> {
+    Text::new(Some(path.to_str()?)).ok()
 }
 
 /// A font for `face`, or None when the system has no usable font at all.
-pub fn load(face: Face) -> Option<FontArc> {
+pub fn load(face: Face) -> Option<Text> {
     for p in candidates(face) {
-        if let Some(f) = read(std::path::Path::new(p)) {
-            return Some(f);
+        if std::path::Path::new(p).is_file() {
+            if let Ok(t) = Text::new(Some(p)) {
+                return Some(t);
+            }
         }
     }
-    let out = std::process::Command::new("fc-match")
-        .args(["-f", "%{file}", pattern(face)])
-        .stdin(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .output()
-        .ok()?;
-    let path = String::from_utf8_lossy(&out.stdout).trim().to_string();
-    if out.status.success() && !path.is_empty() {
-        return read(std::path::Path::new(&path));
-    }
-    None
+    Text::matching(pattern(face), &[]).ok()
 }

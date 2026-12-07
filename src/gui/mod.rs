@@ -1,7 +1,7 @@
-//! The control panel's window toolkit: x11rb, a software canvas and a small
-//! immediate-mode UI. No GPU context, no GUI framework. The event loop sleeps
-//! in `poll` on the X connection and an eventfd that worker threads write to,
-//! with a timeout only while something animates.
+//! The control panel's window toolkit: NIRUKIT's window and canvas and a
+//! small immediate-mode UI. No GPU context, no GUI framework. The event loop
+//! sleeps in `poll` on the X connection and an eventfd that worker threads
+//! write to, with a timeout only while something animates.
 pub mod canvas;
 pub mod text;
 pub mod ui;
@@ -50,7 +50,10 @@ fn eventfd() -> Result<OwnedFd, String> {
 pub struct Window {
     pub x: x::X,
     pub cx: Ctx,
+    /// A tile of the window: the shared-memory segment, or memory of its
+    /// own without MIT-SHM.
     cv: Canvas,
+    tiles: Vec<nirukit::canvas::Rect>,
     wake: Arc<OwnedFd>,
     size: (u16, u16),
     timing: bool,
@@ -70,14 +73,16 @@ pub fn open(
 ) -> Result<Window, String> {
     let (x, conn_scale) =
         x::X::open(logical, min, title).map_err(|e| format!("cannot open the window: {e}"))?;
-    let _ = x.set_icon(icon.0, icon.1, &icon.2);
+    let _ = x.set_rgba_icon(icon.0, icon.1, &icon.2);
     let (w, h) = x.size;
     let text = text::Text::new(font_path)?;
     let cx = Ctx::new(text, conn_scale, palette, body);
+    let cv = x.canvas();
     Ok(Window {
         x,
         cx,
-        cv: Canvas::new(w as i32, h as i32),
+        cv,
+        tiles: Vec::new(),
         wake: Arc::new(eventfd()?),
         size: (w, h),
         timing: std::env::var_os("NIRUDICTATE_TIMING").is_some(),
@@ -127,10 +132,8 @@ impl Window {
         if std::mem::take(&mut self.cx.want_paste) {
             self.x.request_paste();
         }
-        self.x.set_cursor(self.cx.cursor);
-        self.cv.resize(self.size.0 as i32, self.size.1 as i32);
-        self.cx.render(&mut self.cv);
-        let _ = self.x.present(&self.cv);
+        self.x.set_pointer(self.cx.cursor);
+        let _ = self.present();
         if let (Some(d), Some(path)) = (&self.cx.debug, std::env::var_os("NIRUDICTATE_HITS")) {
             let mut out = String::new();
             for (label, r) in d {
@@ -157,8 +160,30 @@ impl Window {
         }
     }
 
+    /// Draw the frame tile by tile and send it; the server has read every
+    /// tile when this returns.
+    fn present(&mut self) -> x::Res<()> {
+        let full = nirukit::canvas::Rect::new(0, 0, self.size.0 as i32, self.size.1 as i32);
+        self.tiles.clear();
+        nirukit::x::X::tiles(full, &mut self.tiles);
+        let shm = self.x.has_shm();
+        for &t in &self.tiles {
+            self.cv.set_tile(t);
+            self.cx.render(&mut self.cv);
+            self.x.present(&self.cv, 0)?;
+            if shm {
+                // The next tile is drawn into the same memory.
+                self.x.sync()?;
+            }
+        }
+        if !shm {
+            self.x.sync()?;
+        }
+        Ok(())
+    }
+
     fn key(&mut self, code: u8, state: u16) -> Option<Key> {
-        let sym = self.x.keysym(code, state);
+        let sym = self.x.keysym_of(code, state);
         let base = self.x.base_keysym(code);
         let ctrl = state & u16::from(KeyButMask::CONTROL) != 0;
         let alt = state & u16::from(KeyButMask::MOD1) != 0;
@@ -268,9 +293,7 @@ impl Window {
                             keys.push(k);
                         }
                     }
-                    Event::MappingNotify(_) => {
-                        let _ = self.x.load_keymap();
-                    }
+                    Event::MappingNotify(_) => self.x.reload_keymap(),
                     Event::ClientMessage(e) => {
                         if e.format == 32 && e.data.as_data32()[0] == self.x.atoms.wm_delete {
                             quit = true;
@@ -283,7 +306,7 @@ impl Window {
                     Event::SelectionNotify(e) => {
                         paste = self.x.take_paste(&e);
                     }
-                    Event::PropertyNotify(e) if e.atom == self.x.atoms.dictate_state => {
+                    Event::PropertyNotify(e) if e.atom == self.x.dictate_state => {
                         app.outside(Outside::ServiceState);
                         dirty = true;
                     }
@@ -307,7 +330,7 @@ impl Window {
                 if !dirty {
                     // Same widget: only the cursor may change.
                     self.x
-                        .set_cursor(match pos.and_then(|p| self.cx.cursor_at(p)) {
+                        .set_pointer(match pos.and_then(|p| self.cx.cursor_at(p)) {
                             Some(c) => c,
                             None => x::Cursor::Arrow,
                         });

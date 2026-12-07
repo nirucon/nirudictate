@@ -8,7 +8,6 @@ license = "MIT"
 repository = "https://github.com/nirucon/nirudictate"
 
 [dependencies]
-ab_glyph = "0.2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 toml = "0.8"
@@ -17,6 +16,7 @@ x11rb = { version = "0.13", default-features = false, features = ["xtest", "xkb"
 whisper-rs = "0.16"
 ureq = "2.12"
 sha2 = "0.10"
+nirukit = { git = "https://github.com/nirucon/nirukit", tag = "v0.4.0" }
 
 [profile.release]
 opt-level = 3

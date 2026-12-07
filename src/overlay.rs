@@ -5,19 +5,15 @@
 //! It is drawn in software into a 32-bit window (with a compositor the corners
 //! are smooth and slightly transparent; without one the window is shaped), so
 //! the service needs no GPU context and stays a few megabytes in size. Clicks
-//! pass through it, and it never takes focus.
+//! pass through it, and it never takes focus. The picture and the window are
+//! NIRUKIT's ([`nirukit::overlay`]); what the pill shows is drawn here.
 use crate::color::Color32;
 use crate::theme::Palette;
-use ab_glyph::{Font, FontArc, PxScale, ScaleFont};
+pub use nirukit::overlay::Picture as Canvas;
+use nirukit::text::Text;
 use x11rb::connection::Connection;
-use x11rb::protocol::randr::ConnectionExt as _;
-use x11rb::protocol::shape::{self, ConnectionExt as _};
-use x11rb::protocol::xproto::{
-    AtomEnum, ColormapAlloc, ConfigureWindowAux, ConnectionExt, CreateGCAux, CreateWindowAux,
-    EventMask, ImageFormat, PropMode, Rectangle, StackMode, VisualClass, Window, WindowClass,
-};
+use x11rb::protocol::xproto::ConnectionExt;
 use x11rb::rust_connection::RustConnection;
-use x11rb::wrapper::ConnectionExt as _;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum View {
@@ -58,7 +54,7 @@ pub enum View {
 
 /// Break `text` into at most `max` lines of `width` pixels; the last line
 /// ends with an ellipsis when text is left over.
-pub fn wrap(font: &FontArc, size: f32, text: &str, width: f32, max: usize) -> Vec<String> {
+pub fn wrap(font: &Text, size: f32, text: &str, width: f32, max: usize) -> Vec<String> {
     let mut lines: Vec<String> = Vec::new();
     let mut line = String::new();
     let mut words = text.split_whitespace().peekable();
@@ -114,12 +110,7 @@ struct Colors {
 }
 
 fn rgba(c: Color32, a: f32) -> [f32; 4] {
-    [
-        c.r() as f32 / 255.0,
-        c.g() as f32 / 255.0,
-        c.b() as f32 / 255.0,
-        a,
-    ]
+    nirukit::overlay::rgba(c.rgb(), a)
 }
 
 impl Colors {
@@ -140,131 +131,8 @@ impl Colors {
     }
 }
 
-/// Premultiplied ARGB canvas.
-pub struct Canvas {
-    pub w: usize,
-    pub h: usize,
-    pub px: Vec<[f32; 4]>,
-}
-
-impl Canvas {
-    fn new(w: usize, h: usize) -> Self {
-        Self {
-            w,
-            h,
-            px: vec![[0.0; 4]; w * h],
-        }
-    }
-
-    fn blend(&mut self, x: usize, y: usize, c: [f32; 4], coverage: f32) {
-        if x >= self.w || y >= self.h {
-            return;
-        }
-        let a = (c[3] * coverage).clamp(0.0, 1.0);
-        if a <= 0.0 {
-            return;
-        }
-        let d = &mut self.px[y * self.w + x];
-        for i in 0..3 {
-            d[i] = c[i] * a + d[i] * (1.0 - a);
-        }
-        d[3] = a + d[3] * (1.0 - a);
-    }
-
-    /// Anti-aliased rounded rectangle (signed distance per pixel).
-    fn rounded_rect(&mut self, x: f32, y: f32, w: f32, h: f32, r: f32, c: [f32; 4]) {
-        let (x0, y0) = (x.floor().max(0.0) as usize, y.floor().max(0.0) as usize);
-        let (x1, y1) = (
-            ((x + w).ceil() as usize).min(self.w),
-            ((y + h).ceil() as usize).min(self.h),
-        );
-        let r = r.min(w / 2.0).min(h / 2.0);
-        for py in y0..y1 {
-            for px in x0..x1 {
-                let cx = px as f32 + 0.5;
-                let cy = py as f32 + 0.5;
-                let qx = (cx - (x + w / 2.0)).abs() - (w / 2.0 - r);
-                let qy = (cy - (y + h / 2.0)).abs() - (h / 2.0 - r);
-                let outside =
-                    (qx.max(0.0).powi(2) + qy.max(0.0).powi(2)).sqrt() + qx.max(qy).min(0.0) - r;
-                let coverage = (0.5 - outside).clamp(0.0, 1.0);
-                self.blend(px, py, c, coverage);
-            }
-        }
-    }
-
-    fn circle(&mut self, cx: f32, cy: f32, r: f32, c: [f32; 4]) {
-        self.rounded_rect(cx - r, cy - r, 2.0 * r, 2.0 * r, r, c);
-    }
-
-    fn text(
-        &mut self,
-        font: &FontArc,
-        size: f32,
-        x: f32,
-        baseline: f32,
-        text: &str,
-        c: [f32; 4],
-    ) -> f32 {
-        let scaled = font.as_scaled(PxScale::from(size));
-        let mut pen = x;
-        let mut last = None;
-        for ch in text.chars() {
-            let id = scaled.glyph_id(ch);
-            if let Some(prev) = last {
-                pen += scaled.kern(prev, id);
-            }
-            let glyph = id.with_scale_and_position(size, ab_glyph::point(pen, baseline));
-            if let Some(outline) = font.outline_glyph(glyph) {
-                let b = outline.px_bounds();
-                outline.draw(|gx, gy, cov| {
-                    let px = b.min.x as i32 + gx as i32;
-                    let py = b.min.y as i32 + gy as i32;
-                    if px >= 0 && py >= 0 {
-                        self.blend(px as usize, py as usize, c, cov);
-                    }
-                });
-            }
-            pen += scaled.h_advance(id);
-            last = Some(id);
-        }
-        pen - x
-    }
-
-    /// Bytes for PutImage: BGRA little-endian, premultiplied.
-    fn bytes(&self, opaque: bool) -> Vec<u8> {
-        let mut out = Vec::with_capacity(self.px.len() * 4);
-        for p in &self.px {
-            let a = if opaque { 1.0 } else { p[3] };
-            let (r, g, b) = if opaque && p[3] > 0.0 {
-                (p[0] / p[3], p[1] / p[3], p[2] / p[3])
-            } else {
-                (p[0], p[1], p[2])
-            };
-            out.extend_from_slice(&[
-                (b.clamp(0.0, 1.0) * 255.0) as u8,
-                (g.clamp(0.0, 1.0) * 255.0) as u8,
-                (r.clamp(0.0, 1.0) * 255.0) as u8,
-                (a.clamp(0.0, 1.0) * 255.0) as u8,
-            ]);
-        }
-        out
-    }
-}
-
-pub fn text_width(font: &FontArc, size: f32, text: &str) -> f32 {
-    let scaled = font.as_scaled(PxScale::from(size));
-    let mut w = 0.0;
-    let mut last = None;
-    for ch in text.chars() {
-        let id = scaled.glyph_id(ch);
-        if let Some(prev) = last {
-            w += scaled.kern(prev, id);
-        }
-        w += scaled.h_advance(id);
-        last = Some(id);
-    }
-    w
+pub fn text_width(font: &Text, size: f32, text: &str) -> f32 {
+    font.width_precise(text, size)
 }
 
 pub fn format_time(seconds: f32) -> String {
@@ -276,7 +144,7 @@ pub fn format_time(seconds: f32) -> String {
 pub fn render(
     view: &View,
     palette: &Palette,
-    font: &FontArc,
+    font: &Text,
     scale: f32,
     translucent: bool,
 ) -> Canvas {
@@ -427,7 +295,7 @@ fn render_confirm(
     left: Option<f32>,
     warning: bool,
     colors: &Colors,
-    font: &FontArc,
+    font: &Text,
     s: f32,
 ) -> Canvas {
     let w = (460.0 * s).round();
@@ -469,7 +337,7 @@ fn render_confirm(
 
 /// The overlay font: the NIRUX appearance font when set, else the system
 /// sans-serif. None only on a system without any usable font.
-pub fn font(appearance_font: Option<&std::path::Path>) -> Option<FontArc> {
+pub fn font(appearance_font: Option<&std::path::Path>) -> Option<Text> {
     appearance_font
         .and_then(crate::fonts::read)
         .or_else(|| crate::fonts::load(crate::fonts::Face::Sans))
@@ -574,249 +442,31 @@ pub fn golden(state: &str) -> Result<(), String> {
 }
 
 /// The X11 window that shows the canvas.
-pub struct Overlay {
-    win: Window,
-    gc: u32,
-    depth: u8,
-    translucent: bool,
-    shown: bool,
-    size: (u16, u16),
-    pos: (i16, i16),
-}
-
-fn argb_visual(conn: &RustConnection, screen: usize) -> Option<u32> {
-    conn.setup().roots[screen]
-        .allowed_depths
-        .iter()
-        .filter(|d| d.depth == 32)
-        .flat_map(|d| d.visuals.iter())
-        .find(|v| v.class == VisualClass::TRUE_COLOR)
-        .map(|v| v.visual_id)
-}
-
-fn compositor_running(conn: &RustConnection, screen: usize) -> bool {
-    let name = format!("_NET_WM_CM_S{screen}");
-    conn.intern_atom(false, name.as_bytes())
-        .ok()
-        .and_then(|c| c.reply().ok())
-        .and_then(|r| conn.get_selection_owner(r.atom).ok()?.reply().ok())
-        .map(|r| r.owner != x11rb::NONE)
-        .unwrap_or(false)
-}
+pub struct Overlay(nirukit::overlay::Overlay);
 
 impl Overlay {
     pub fn new(conn: &RustConnection, screen: usize) -> Result<Self, String> {
-        let root = conn.setup().roots[screen].root;
-        let win = conn.generate_id().map_err(|e| e.to_string())?;
-        let gc = conn.generate_id().map_err(|e| e.to_string())?;
-        let translucent = compositor_running(conn, screen);
-        let visual = argb_visual(conn, screen);
-        let (depth, visual_id, aux) = match visual {
-            Some(v) => {
-                let cmap = conn.generate_id().map_err(|e| e.to_string())?;
-                conn.create_colormap(ColormapAlloc::NONE, cmap, root, v)
-                    .map_err(|e| e.to_string())?;
-                (
-                    32u8,
-                    v,
-                    CreateWindowAux::new()
-                        .background_pixel(0)
-                        .border_pixel(0)
-                        .colormap(cmap),
-                )
-            }
-            None => (
-                conn.setup().roots[screen].root_depth,
-                conn.setup().roots[screen].root_visual,
-                CreateWindowAux::new().background_pixel(0),
-            ),
-        };
-        let aux = aux.override_redirect(1).event_mask(EventMask::EXPOSURE);
-        conn.create_window(
-            depth,
-            win,
-            root,
-            0,
-            0,
-            268,
-            44,
-            0,
-            WindowClass::INPUT_OUTPUT,
-            visual_id,
-            &aux,
+        nirukit::overlay::Overlay::new(
+            conn,
+            screen,
+            "NIRUDICTATE",
+            "nirudictate-overlay\0nirudictate",
+            (268, 44),
         )
-        .map_err(|e| e.to_string())?;
-        conn.create_gc(gc, win, &CreateGCAux::new())
-            .map_err(|e| e.to_string())?;
-        // Clicks pass through to the window below.
-        let _ = conn.shape_rectangles(
-            shape::SO::SET,
-            shape::SK::INPUT,
-            x11rb::protocol::xproto::ClipOrdering::UNSORTED,
-            win,
-            0,
-            0,
-            &[],
-        );
-        let _ = conn.change_property8(
-            PropMode::REPLACE,
-            win,
-            AtomEnum::WM_NAME,
-            AtomEnum::STRING,
-            b"NIRUDICTATE",
-        );
-        let _ = conn.change_property8(
-            PropMode::REPLACE,
-            win,
-            AtomEnum::WM_CLASS,
-            AtomEnum::STRING,
-            b"nirudictate-overlay\0nirudictate\0",
-        );
-        if let Some(ty) = intern(conn, "_NET_WM_WINDOW_TYPE") {
-            if let Some(notification) = intern(conn, "_NET_WM_WINDOW_TYPE_NOTIFICATION") {
-                let _ = conn.change_property32(
-                    PropMode::REPLACE,
-                    win,
-                    ty,
-                    AtomEnum::ATOM,
-                    &[notification],
-                );
-            }
-        }
-        Ok(Self {
-            win,
-            gc,
-            depth,
-            translucent: translucent && depth == 32,
-            shown: false,
-            size: (268, 44),
-            pos: (0, 0),
-        })
+        .map(Self)
     }
 
     pub fn translucent(&self) -> bool {
-        self.translucent
-    }
-
-    /// Bottom centre of the monitor the pointer is on.
-    fn place(conn: &RustConnection, screen: usize, w: u16, h: u16) -> (i16, i16) {
-        let root = conn.setup().roots[screen].root;
-        let s = &conn.setup().roots[screen];
-        let pointer = conn
-            .query_pointer(root)
-            .ok()
-            .and_then(|c| c.reply().ok())
-            .map(|p| (p.root_x, p.root_y))
-            .unwrap_or((0, 0));
-        let mut area = (0i16, 0i16, s.width_in_pixels, s.height_in_pixels);
-        if let Ok(Ok(monitors)) = conn.randr_get_monitors(root, true).map(|c| c.reply()) {
-            let mut best = None;
-            for m in &monitors.monitors {
-                let inside = pointer.0 >= m.x
-                    && pointer.0 < m.x + m.width as i16
-                    && pointer.1 >= m.y
-                    && pointer.1 < m.y + m.height as i16;
-                if inside {
-                    best = Some((m.x, m.y, m.width, m.height));
-                    break;
-                }
-                if m.primary && best.is_none() {
-                    best = Some((m.x, m.y, m.width, m.height));
-                }
-            }
-            if let Some(b) = best {
-                area = b;
-            }
-        }
-        let x = area.0 as i32 + (area.2 as i32 - w as i32) / 2;
-        let y = area.1 as i32 + area.3 as i32 - h as i32 - (area.3 as i32 / 14).clamp(40, 120);
-        (x as i16, y as i16)
+        self.0.translucent()
     }
 
     pub fn show(&mut self, conn: &RustConnection, screen: usize, canvas: &Canvas) {
-        let (w, h) = (canvas.w as u16, canvas.h as u16);
-        if !self.shown || self.size != (w, h) {
-            let pos = Self::place(conn, screen, w, h);
-            let _ = conn.configure_window(
-                self.win,
-                &ConfigureWindowAux::new()
-                    .x(pos.0 as i32)
-                    .y(pos.1 as i32)
-                    .width(w as u32)
-                    .height(h as u32)
-                    .stack_mode(StackMode::ABOVE),
-            );
-            self.size = (w, h);
-            self.pos = pos;
-            if !self.translucent {
-                self.shape(conn, canvas);
-            }
-        }
-        if !self.shown {
-            let _ = conn.map_window(self.win);
-            self.shown = true;
-        }
-        self.draw(conn, canvas);
-        let _ = conn.flush();
-    }
-
-    fn shape(&self, conn: &RustConnection, canvas: &Canvas) {
-        let mut rects = Vec::new();
-        for y in 0..canvas.h {
-            let row = &canvas.px[y * canvas.w..(y + 1) * canvas.w];
-            let first = row.iter().position(|p| p[3] >= 0.5);
-            let last = row.iter().rposition(|p| p[3] >= 0.5);
-            if let (Some(a), Some(b)) = (first, last) {
-                rects.push(Rectangle {
-                    x: a as i16,
-                    y: y as i16,
-                    width: (b - a + 1) as u16,
-                    height: 1,
-                });
-            }
-        }
-        let _ = conn.shape_rectangles(
-            shape::SO::SET,
-            shape::SK::BOUNDING,
-            x11rb::protocol::xproto::ClipOrdering::UNSORTED,
-            self.win,
-            0,
-            0,
-            &rects,
-        );
-    }
-
-    fn draw(&self, conn: &RustConnection, canvas: &Canvas) {
-        let data = canvas.bytes(!self.translucent);
-        let _ = conn.put_image(
-            ImageFormat::Z_PIXMAP,
-            self.win,
-            self.gc,
-            canvas.w as u16,
-            canvas.h as u16,
-            0,
-            0,
-            0,
-            self.depth,
-            &data,
-        );
+        self.0.show(conn, screen, canvas)
     }
 
     pub fn hide(&mut self, conn: &RustConnection) {
-        if self.shown {
-            let _ = conn.unmap_window(self.win);
-            let _ = conn.flush();
-            self.shown = false;
-        }
+        self.0.hide(conn)
     }
-}
-
-fn intern(conn: &RustConnection, name: &str) -> Option<u32> {
-    conn.intern_atom(false, name.as_bytes())
-        .ok()?
-        .reply()
-        .ok()
-        .map(|r| r.atom)
 }
 
 #[cfg(test)]

@@ -12,7 +12,7 @@ Shift+Alt+Space, Super+Alt+Space) are unchanged.
   `F1` or a click outside closes the overlay.
 - `Ctrl+Q` and `Ctrl+W` close the panel (also from a text field, where
   they did nothing). `Esc` also answers No to "delete this model?" and
-  "clear the history?". `PgUp` and `PgDn` scroll as before.
+  "clear the history?". `PgUp` and `PgDn` scroll as before (also with Shift).
 - HiDPI: besides `NIRUDICTATE_SCALE` and `Xft.dpi`, the panel follows the
   suite's scale setting (`NIRU_UI_SCALE`, `ui_scale` in
   `~/.config/niruwm/appearance.toml`); without them nothing changes.

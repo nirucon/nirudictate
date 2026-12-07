@@ -27,8 +27,8 @@ pub fn table() -> Keymap<K> {
             find: None,
         })
         .section("Panel")
-        .bind("PgUp", K::PageUp, "Scroll up a page")
-        .bind("PgDn", K::PageDown, "Scroll down a page")
+        .bind("PgUp, ~Shift+PgUp", K::PageUp, "Scroll up a page")
+        .bind("PgDn, ~Shift+PgDn", K::PageDown, "Scroll down a page")
 }
 
 /// The panel's key as NIRUKIT's key event.
@@ -93,6 +93,14 @@ mod tests {
         );
         assert_eq!(
             t.lookup(&ev(&key(0xff56, 0xff56, false, false, false))),
+            Some(K::PageDown)
+        );
+        assert_eq!(
+            t.lookup(&ev(&key(0xff55, 0xff55, false, true, false))),
+            Some(K::PageUp)
+        );
+        assert_eq!(
+            t.lookup(&ev(&key(0xff56, 0xff56, false, true, false))),
             Some(K::PageDown)
         );
         // Super+Alt+Space and friends belong to the service and NIRUWM.

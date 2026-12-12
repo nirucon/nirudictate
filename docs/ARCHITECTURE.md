@@ -218,8 +218,9 @@ The theme module is NIRUAMP's: NIRUX theme files and `appearance.toml`,
 Omarchy's `colors.toml` outside the NIRU session, watched with inotify for
 live switching (palette, font and font size). Text is sized so the panel
 keeps the proportions it had with egui's font, whatever system font is used
-(`fonts.rs` tries known paths first, then `fc-match` through NIRUKIT,
-which keeps the answer between starts). The recording overlay is NIRUKIT's
+(`fonts.rs` tries Nirufont Sans, its SemiBold and Nirufont Mono first,
+then known paths, then `fc-match` through NIRUKIT, which keeps the
+answers between starts). The recording overlay is NIRUKIT's
 overlay window and premultiplied ARGB picture (`nirukit::overlay`); what
 it shows is drawn in `overlay.rs`. Every change is saved
 immediately (`config.toml`, atomic) and the service reloads it.

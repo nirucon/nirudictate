@@ -1,6 +1,7 @@
-//! System fonts for the overlay and the control panel. Known paths are tried
-//! first (no subprocess on the fast path), then fontconfig's `fc-match`
-//! through NIRUKIT, which keeps its answer between starts. NIRUKIT's text
+//! System fonts for the overlay and the control panel. Nirufont (the NIRUX
+//! font) comes first when it is installed; else known paths are tried (no
+//! subprocess on that path), then fontconfig's `fc-match` through NIRUKIT,
+//! which keeps its answers between starts. NIRUKIT's text
 //! maps the file instead of reading it, so only the glyphs in use become
 //! resident.
 use nirukit::text::Text;
@@ -56,6 +57,22 @@ fn pattern(face: Face) -> &'static str {
     }
 }
 
+/// The Nirufont face for `face` (Nirufont Sans, its SemiBold, Nirufont
+/// Mono). `fc-match` always answers with some font, so only a font that
+/// really is Nirufont (its icons merged in) counts.
+fn nirufont_pattern(face: Face) -> &'static str {
+    match face {
+        Face::Sans => "Nirufont Sans:style=Regular",
+        Face::Bold => "Nirufont Sans:style=SemiBold",
+        Face::Mono => "Nirufont Mono:style=Regular",
+    }
+}
+
+fn nirufont(face: Face) -> Option<Text> {
+    let t = Text::matching(nirufont_pattern(face), &[]).ok()?;
+    t.is_nirufont().then_some(t)
+}
+
 /// The font file at `path`.
 pub fn read(path: &std::path::Path) -> Option<Text> {
     Text::new(Some(path.to_str()?)).ok()
@@ -63,6 +80,9 @@ pub fn read(path: &std::path::Path) -> Option<Text> {
 
 /// A font for `face`, or None when the system has no usable font at all.
 pub fn load(face: Face) -> Option<Text> {
+    if let Some(t) = nirufont(face) {
+        return Some(t);
+    }
     for p in candidates(face) {
         if std::path::Path::new(p).is_file() {
             if let Ok(t) = Text::new(Some(p)) {

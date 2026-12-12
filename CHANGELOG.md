@@ -1,3 +1,16 @@
+# NIRUDICTATE 0.7.0 (2026-12-12)
+
+Nirufont via NIRUKIT 0.11.0; old fonts remain the fallback. The text is
+drawn in Nirufont Mono (NIRUKIT's font pattern: Nirufont Mono,
+JetBrainsMono Nerd Font, JetBrains Mono, DejaVu Sans Mono) when Nirufont
+is installed; without it the app looks as before. A `font_path` the user
+set still wins.
+
+- The panel and the overlay use Nirufont Sans (SemiBold for bold) and
+  Nirufont Mono when Nirufont is installed; otherwise the fonts tried
+  before (Ubuntu, Noto Sans, DejaVu, Liberation) are used as before. A
+  font set in the NIRUX appearance still wins.
+
 # NIRUDICTATE 0.6.0
 
 The suite's key standard and look from NIRUKIT 0.6.0 (`nirukit::keys`,

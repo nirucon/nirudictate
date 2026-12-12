@@ -97,8 +97,9 @@ take the paste, the text is typed instead. See
 
 - x86_64 with Debian 12/13, Arch or Void (glibc 2.35 or newer).
 - X11 (NIRUWM or any other X11 desktop) with XTest.
-- A TrueType font for the panel and the overlay (DejaVu, Noto or Liberation;
-  every desktop has one). No OpenGL and no GUI toolkit are needed.
+- A TrueType font for the panel and the overlay: Nirufont (the NIRUX font)
+  when it is installed, else DejaVu, Noto or Liberation (every desktop has
+  one). No OpenGL and no GUI toolkit are needed.
 - A recorder: `pw-record` (PipeWire), or `parec`/`arecord` without PipeWire.
 - Voice commands: NIRUWM with `niructl do` for the window, workspace,
   terminal and browser commands, and NIRULAUNCHER with `--launch-best` and
